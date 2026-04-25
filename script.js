@@ -43,6 +43,10 @@ const AppData = {
     bukutamu: [
         { id: 1, nama: "Pak Joko", tanggal: "24 Apr 2026", keperluan: "Konsultasi Keamanan" },
         { id: 2, nama: "Bu Rina", tanggal: "25 Apr 2026", keperluan: "Informasi Iuran" },
+    ],
+    events: [
+        { id: 1, judul: "Kerja Bakti Bulanan", tanggal: "2026-04-30", deskripsi: "Kerja bakti rutin membersihkan lingkungan RT 03/RW 05." },
+        { id: 2, judul: "Rapat Warga", tanggal: "2026-05-15", deskripsi: "Rapat bulanan untuk membahas perkembangan lingkungan." },
     ]
 };
 
@@ -155,6 +159,13 @@ const Renderer = {
         <div class="bg-white rounded-2xl shadow-sm p-5">
             <h2 class="text-xl font-bold mb-4"><i class="fas fa-book mr-2 text-emerald-600"></i> Buku Tamu</h2>
             <div class="overflow-x-auto"><table class="min-w-full text-sm"><thead class="bg-gray-50"><tr><th class="p-3 text-left">Nama</th><th class="p-3 text-left">Tanggal</th><th class="p-3 text-left">Keperluan</th></tr></thead><tbody>${AppData.bukutamu.map(item => `<tr class="border-b"><td class="p-3">${item.nama}</td><td class="p-3">${item.tanggal}</td><td class="p-3">${item.keperluan}</td></tr>`).join('')}</tbody></table></div>
+        </div>
+    `,
+
+    event: () => `
+        <div class="bg-gradient-to-br from-teal-50 to-green-50 rounded-2xl shadow-sm p-5 border border-teal-100">
+            <h2 class="text-xl font-bold mb-4 text-teal-800"><i class="fas fa-calendar-alt mr-2 text-teal-600"></i> Dokumentasi Event</h2>
+            <div class="space-y-4">${AppData.events.map(event => `<div class="border rounded-xl p-4 bg-gradient-to-r from-teal-50 to-green-50 border-teal-200">${event.gambar ? `<img src="${event.gambar}" alt="${event.judul}" class="w-full h-32 object-cover rounded-lg mb-3">` : ''}<div class="flex justify-between"><h3 class="font-semibold text-teal-800">${event.judul}</h3><span class="text-xs text-teal-400">${event.tanggal}</span></div><p class="text-gray-600 text-sm mt-1">${event.deskripsi}</p></div>`).join('')}</div>
         </div>
     `,
 
@@ -384,6 +395,25 @@ class AppController {
         if(passwordForm) passwordForm.addEventListener("submit", (e) => {
             e.preventDefault();
             this.changePassword();
+        });
+
+        // Event sidebar
+        const eventBtn = document.querySelector("[data-nav='event']");
+        const closeEventBtn = document.getElementById("closeEventBtn");
+        const eventSidebar = document.getElementById("eventSidebar");
+        if(eventBtn) eventBtn.onclick = () => {
+            if (!this.user) return this.navigateTo("auth");
+            eventSidebar.classList.toggle("translate-x-full");
+            this.loadEventList();
+            this.checkPengurusAccess();
+        };
+        if(closeEventBtn) closeEventBtn.onclick = () => eventSidebar.classList.add("translate-x-full");
+
+        // Event form
+        const eventForm = document.getElementById("eventForm");
+        if(eventForm) eventForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            this.addEvent();
         });
     }
 
@@ -777,6 +807,76 @@ class AppController {
         if (avatar) avatar.src = `https://ui-avatars.com/api/?background=10b981&color=fff&name=${encodeURIComponent(this.user.nama)}`;
         if (nameEl) nameEl.textContent = this.user.nama;
         if (roleEl) roleEl.textContent = this.user.role === "pengurus" ? "Ketua RW / Admin" : "Warga";
+    }
+
+    loadEventList() {
+        const eventList = document.getElementById("eventList");
+        if (!eventList) return;
+        eventList.innerHTML = AppData.events.map(event => `
+            <div class="border rounded-lg p-3 bg-white shadow-sm">
+                ${event.gambar ? `<img src="${event.gambar}" alt="${event.judul}" class="w-full h-32 object-cover rounded-lg mb-3">` : ''}
+                <div class="flex justify-between items-start">
+                    <h4 class="font-semibold text-teal-800">${event.judul}</h4>
+                    <span class="text-xs text-teal-400">${event.tanggal}</span>
+                </div>
+                <p class="text-sm text-gray-600 mt-1">${event.deskripsi}</p>
+            </div>
+        `).join('');
+    }
+
+    checkPengurusAccess() {
+        const addEventSection = document.getElementById("addEventSection");
+        if (!addEventSection) return;
+        if (this.user && this.user.role === "pengurus") {
+            addEventSection.style.display = "block";
+        } else {
+            addEventSection.style.display = "none";
+            if (addEventSection.nextElementSibling) {
+                addEventSection.nextElementSibling.innerHTML = "<p class='text-center text-gray-500'>Hanya pengurus yang dapat menambahkan event.</p>";
+            }
+        }
+    }
+
+    addEvent() {
+        if (!this.user || this.user.role !== "pengurus") {
+            alert("Hanya pengurus yang dapat menambahkan event.");
+            return;
+        }
+        const judul = document.getElementById("eventJudul").value.trim();
+        const tanggal = document.getElementById("eventTanggal").value;
+        const deskripsi = document.getElementById("eventDeskripsi").value.trim();
+        const gambarInput = document.getElementById("eventGambar");
+
+        if (!judul || !tanggal || !deskripsi) {
+            alert("Judul, tanggal, dan deskripsi harus diisi!");
+            return;
+        }
+
+        const newEvent = {
+            id: AppData.events.length + 1,
+            judul,
+            tanggal,
+            deskripsi,
+            gambar: null
+        };
+
+        if (gambarInput.files && gambarInput.files[0]) {
+            const file = gambarInput.files[0];
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                newEvent.gambar = e.target.result;
+                AppData.events.push(newEvent);
+                alert("Event berhasil ditambahkan!");
+                document.getElementById("eventForm").reset();
+                this.loadEventList();
+            };
+            reader.readAsDataURL(file);
+        } else {
+            AppData.events.push(newEvent);
+            alert("Event berhasil ditambahkan!");
+            document.getElementById("eventForm").reset();
+            this.loadEventList();
+        }
     }
 }
 
