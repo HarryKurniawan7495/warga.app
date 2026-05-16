@@ -120,7 +120,7 @@ const Renderer = {
     `,
 
     iuran: () => `
-        <div class="bg-white rounded-2xl shadow-sm p-5"><h2 class="text-xl font-bold mb-4"><i class="fas fa-hand-holding-usd mr-2 text-emerald-600"></i> Laporan Iuran Wajib</h2><div class="space-y-4">${AppData.iuran.map(i => `<div><div class="flex justify-between"><span>${i.bulan}</span><span>Rp ${i.terkumpul.toLocaleString()} / Rp ${i.totalTarget.toLocaleString()}</span></div><div class="w-full bg-gray-200 rounded-full h-3 mt-1"><div class="bg-emerald-500 h-3 rounded-full" style="width: ${i.persen}%"></div></div></div>`).join('')}</div><div class="mt-6 p-4 bg-emerald-50 rounded-xl text-center"><p class="text-emerald-800">💡 Total Kas Saat Ini: Rp 6.580.000</p></div></div>
+        <div class="bg-white rounded-2xl shadow-sm p-5"><div class="flex justify-between items-center mb-4"><h2 class="text-xl font-bold"><i class="fas fa-hand-holding-usd mr-2 text-emerald-600"></i> Laporan Iuran Wajib</h2><button onclick="window.app.openCreateIuran()" class="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm">+ Tambah Iuran</button></div><div class="space-y-4">${AppData.iuran.map(i => `<div class="flex items-center justify-between"><div><strong>${i.bulan} ${i.tahun}</strong> <small class="text-gray-500">(${i.status || 'aktif'})</small></div><div class="flex items-center gap-3"><span>Rp ${i.terkumpul.toLocaleString()} / Rp ${i.totalTarget.toLocaleString()}</span><button title="Edit" onclick="window.app.editIuran(${i.id})" class="text-blue-600 hover:text-blue-800"><i class="fas fa-edit"></i></button><button title="Hapus" onclick="window.app.hapusIuran(${i.id})" class="text-red-500 hover:text-red-700"><i class="fas fa-trash-alt"></i></button></div></div><div class="w-full bg-gray-200 rounded-full h-3"><div class="bg-emerald-500 h-3 rounded-full" style="width: ${i.persen}%"></div></div>`).join('')}</div><div class="mt-6 p-4 bg-emerald-50 rounded-xl text-center"><p class="text-emerald-800">💡 Total Kas Saat Ini: Rp 6.580.000</p></div></div>
     `,
 
     fasilitas: () => `
@@ -305,6 +305,34 @@ const Renderer = {
             <button type="submit" class="w-full bg-emerald-600 text-white py-2 rounded-lg font-semibold">Simpan Pembayaran</button>
         </form></div>
     `,
+    modalBuatIuran: (data = {}) => `
+        <div class="p-5"><h3 class="text-xl font-bold mb-3">Buat Iuran Baru</h3>
+            <form id="formBuatIuran">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-sm text-gray-600">Bulan</label>
+                        <select id="buatIuranBulan" class="w-full border rounded-lg px-3 py-2 mt-1" required>
+                            <option value="">Pilih Bulan</option>
+                            ${['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'].map(m => `<option value="${m}" ${data.bulan===m? 'selected':''}>${m}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-sm text-gray-600">Tahun</label>
+                        <input id="buatIuranTahun" type="number" min="2020" class="w-full border rounded-lg px-3 py-2 mt-1" value="${data.tahun || new Date().getFullYear()}" required>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <label class="text-sm text-gray-600">Target Total (Rp)</label>
+                    <input id="buatIuranTotal" type="number" class="w-full border rounded-lg px-3 py-2 mt-1" value="${data.totalTarget||0}" required>
+                </div>
+                <div class="mt-3">
+                    <label class="text-sm text-gray-600">Deskripsi</label>
+                    <textarea id="buatIuranDeskripsi" class="w-full border rounded-lg px-3 py-2 mt-1">${data.deskripsi||''}</textarea>
+                </div>
+                <div class="mt-4"><button type="submit" class="w-full bg-emerald-600 text-white py-2 rounded-lg">Simpan Iuran</button></div>
+            </form>
+        </div>
+    `,
     modalPengaduan: () => `
         <div class="p-5"><h3 class="text-xl font-bold mb-3">Lapor Pengaduan Baru</h3><form id="formPengaduanModal"><input type="text" placeholder="Judul Pengaduan" class="w-full border rounded-lg p-2 mb-2" required><textarea placeholder="Deskripsi masalah" rows="4" class="w-full border rounded-lg p-2 mb-2" required></textarea><input type="text" placeholder="Nama Pelapor" class="w-full border rounded-lg p-2 mb-4"><button type="submit" class="w-full bg-gray-800 text-white py-2 rounded-lg">Kirim Pengaduan</button></form></div>
     `,
@@ -331,6 +359,8 @@ class AppController {
         this.users = this.loadSavedUsers();
         this.currentNav = "auth";
         this.user = this.loadUser();
+        this.apiUrl = 'http://localhost:3000/api';
+        this.loadedData = {};
         this.initEventListeners();
         if (this.user) {
             this.currentNav = "dashboard";
@@ -417,6 +447,165 @@ class AppController {
         });
     }
 
+    async fetchApi(action) {
+        const resourceMap = {
+            warga: 'warga',
+            pengumuman: 'pengumuman',
+            iuran: 'iuran',
+            pengaduan: 'pengaduan',
+            fasilitas: 'fasilitas',
+            yatim: 'yatim',
+            kontrakan: 'kontrakan',
+            umkm: 'umkm',
+            bukutamu: 'buku_tamu',
+            events: 'events'
+        };
+        const resource = resourceMap[action];
+        if (!resource) {
+            console.warn(`Resource API tidak ditemukan untuk action: ${action}`);
+            return null;
+        }
+
+        try {
+            const response = await fetch(`${this.apiUrl}/${resource}`);
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status} ${response.statusText}`);
+            }
+            const data = await response.json();
+            if (data && data.error) {
+                throw new Error(data.error);
+            }
+            return data;
+        } catch (error) {
+            console.error(`API fetch gagal untuk ${action}:`, error);
+            return null;
+        }
+    }
+
+    async postApi(action, payload) {
+        let url = this.apiUrl;
+        let method = 'POST';
+        let body = null;
+
+        switch (action) {
+            case 'add_warga':
+                url += '/warga';
+                body = payload;
+                break;
+            case 'add_pengumuman':
+                url += '/pengumuman';
+                body = payload;
+                break;
+            case 'add_fasilitas':
+                url += '/fasilitas';
+                body = payload;
+                break;
+            case 'add_umkm':
+                url += '/umkm';
+                body = payload;
+                break;
+            case 'add_bukutamu':
+                url += '/buku_tamu';
+                body = payload;
+                break;
+            case 'add_pengaduan':
+                url += '/pengaduan';
+                body = payload;
+                break;
+            case 'add_yatim':
+                url += '/yatim';
+                body = payload;
+                break;
+            case 'add_kontrakan':
+                url += '/kontrakan';
+                body = payload;
+                break;
+            case 'add_iuran':
+                url += '/iuran';
+                body = payload;
+                break;
+            case 'add_pembayaran':
+                url += '/pembayaran_iuran';
+                body = payload;
+                break;
+            case 'add_event':
+                url += '/events';
+                body = payload;
+                break;
+            case 'update':
+                if (!payload || !payload.table || !payload.id) {
+                    throw new Error('Payload update tidak lengkap');
+                }
+                url += `/${payload.table}/${payload.id}`;
+                method = 'PUT';
+                body = payload.data;
+                break;
+            case 'delete':
+                if (!payload || !payload.table || !payload.id) {
+                    throw new Error('Payload delete tidak lengkap');
+                }
+                url += `/${payload.table}/${payload.id}`;
+                method = 'DELETE';
+                break;
+            default:
+                console.warn(`Action API tidak dikenali: ${action}`);
+                return null;
+        }
+
+        try {
+            const options = { method, headers: { 'Content-Type': 'application/json' } };
+            if (body !== null) {
+                options.body = JSON.stringify(body);
+            }
+            const response = await fetch(url, options);
+            if (!response.ok) {
+                const errorText = await response.text();
+                throw new Error(`HTTP ${response.status} ${response.statusText} - ${errorText}`);
+            }
+            if (response.status === 204) return { success: true };
+            const data = await response.json();
+            if (data && data.error) {
+                throw new Error(data.error);
+            }
+            return data;
+        } catch (error) {
+            console.error(`API POST gagal untuk ${action}:`, error);
+            return null;
+        }
+    }
+
+    async loadData(page) {
+        const pageActions = {
+            dashboard: ['warga', 'pengumuman', 'iuran', 'pengaduan'],
+            warga: ['warga'],
+            pengumuman: ['pengumuman'],
+            iuran: ['iuran'],
+            pengaduan: ['pengaduan'],
+            fasilitas: ['fasilitas'],
+            yatim: ['yatim'],
+            kontrakan: ['kontrakan'],
+            umkm: ['umkm'],
+            bukutamu: ['bukutamu'],
+            event: ['events']
+        };
+
+        const actions = pageActions[page] || [];
+        if (!actions.length) return;
+
+        const missing = actions.filter(action => !this.loadedData[action]);
+        if (!missing.length) return;
+
+        const results = await Promise.all(missing.map(action => this.fetchApi(action).then(data => ({ action, data }))));
+        results.forEach(({ action, data }) => {
+            if (Array.isArray(data)) {
+                AppData[action] = data;
+                this.loadedData[action] = true;
+            } else {
+                console.warn(`Tidak memuat ${action} karena API gagal atau data tidak valid.`);
+            }
+        });
+    }
+
     async navigateTo(page) {
         if (!this.user && page !== "auth" && page !== "register") {
             page = "auth";
@@ -442,23 +631,25 @@ class AppController {
         } else if (!this.user) {
             contentDiv.innerHTML = Renderer.auth();
         } else {
+            await this.loadData(page);
             await this.loadPageHtml(page, contentDiv);
         }
         this.attachPageEvents(page);
     }
 
     async loadPageHtml(page, contentDiv) {
+        if (Renderer[page]) {
+            contentDiv.innerHTML = Renderer[page]();
+            return;
+        }
+
         const path = `pages/${page}.html`;
         try {
             const response = await fetch(path);
             if (!response.ok) throw new Error("Not found");
             contentDiv.innerHTML = await response.text();
         } catch (error) {
-            if (Renderer[page]) {
-                contentDiv.innerHTML = Renderer[page]();
-            } else {
-                contentDiv.innerHTML = `<div class='bg-red-50 p-5 rounded-xl'>Gagal memuat halaman "${page}". Pastikan file ${path} tersedia.</div>`;
-            }
+            contentDiv.innerHTML = `<div class='bg-red-50 p-5 rounded-xl'>Gagal memuat halaman "${page}". Pastikan file ${path} tersedia.</div>`;
         }
     }
 
@@ -513,7 +704,7 @@ class AppController {
         }
     }
 
-    signIn() {
+    async signIn() {
         const email = document.getElementById("signinEmail")?.value.trim();
         const password = document.getElementById("signinPassword")?.value;
         const role = document.getElementById("signinRole")?.value;
@@ -526,10 +717,10 @@ class AppController {
         this.saveUser(this.user);
         this.currentNav = "dashboard";
         this.updateUIState();
-        this.loadContent("dashboard");
+        await this.loadContent("dashboard");
     }
 
-    signUp() {
+    async signUp() {
         const name = document.getElementById("signupName")?.value.trim();
         const email = document.getElementById("signupEmail")?.value.trim();
         const password = document.getElementById("signupPassword")?.value;
@@ -545,7 +736,7 @@ class AppController {
         this.saveUser(this.user);
         this.currentNav = "dashboard";
         this.updateUIState();
-        this.loadContent("dashboard");
+        await this.loadContent("dashboard");
         alert("Registrasi berhasil! Anda sekarang masuk.");
     }
 
@@ -590,117 +781,306 @@ class AppController {
         }
     }
 
-    openFormWarga() {
+    async openFormWarga() {
         if (!this.user) return this.navigateTo("auth");
         if (!this.userIsPengurus()) return alert("Hanya pengurus yang dapat menambahkan warga.");
         this._showModal(Renderer.modalTambahWarga());
-        document.getElementById("formWargaModal")?.addEventListener("submit", (e) => {
+        document.getElementById("formWargaModal")?.addEventListener("submit", async (e) => {
             e.preventDefault();
-            alert("Demo: Data warga akan ditambahkan (integrasi backend)");
+            const form = e.target;
+            const nama = form.querySelector("input[placeholder='Nama Lengkap']")?.value.trim();
+            const nik = form.querySelector("input[placeholder='NIK']")?.value.trim();
+            const status = form.querySelector("input[placeholder='Status (Kepala Keluarga, Istri, dll)']")?.value.trim();
+            const jenis = form.querySelector("select")?.value;
+            const telepon = form.querySelector("input[type='tel']")?.value.trim();
+            if (!nama || !nik || !status || !jenis || !telepon) {
+                return alert("Lengkapi semua field warga.");
+            }
+            const payload = { nama, nik, rt: "03", rw: "05", status, telepon, jenis_warga: jenis, alamat: "" };
+            const created = await this.postApi('add_warga', payload);
+            if (created && created.id) {
+                AppData.warga.push(created);
+            } else {
+                AppData.warga.push({ id: Date.now(), ...payload });
+                alert("Server tidak dapat diakses. Data disimpan secara lokal.");
+            }
             this._closeModal();
+            if (this.currentNav === "warga") await this.loadContent("warga");
         });
     }
-    buatPengumuman() {
+    async buatPengumuman() {
         if (!this.user) return this.navigateTo("auth");
         if (!this.userIsPengurus()) return alert("Hanya pengurus yang dapat membuat pengumuman.");
         this._showModal(Renderer.modalPengumuman());
-        document.getElementById("formPengumumanModal")?.addEventListener("submit", (e) => {
+        document.getElementById("formPengumumanModal")?.addEventListener("submit", async (e) => {
             e.preventDefault();
-            alert("Pengumuman berhasil dibuat (simulasi)");
+            const form = e.target;
+            const judul = form.querySelector("input[placeholder='Judul']")?.value.trim();
+            const isi = form.querySelector("textarea[placeholder='Isi Pengumuman']")?.value.trim();
+            const penting = form.querySelector("input[type='checkbox']")?.checked ? 1 : 0;
+            if (!judul || !isi) return alert("Judul dan isi pengumuman harus diisi.");
+            const payload = { user_id: this.user.id, judul, isi, tanggal: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }), penting, kategori: 'umum', status: 'dipublikasi' };
+            const created = await this.postApi('add_pengumuman', payload);
+            if (created && created.id) {
+                AppData.pengumuman.unshift(created);
+            } else {
+                AppData.pengumuman.unshift({ id: Date.now(), ...payload });
+                alert("Server tidak dapat diakses. Pengumuman disimpan secara lokal.");
+            }
             this._closeModal();
+            if (this.currentNav === "pengumuman") await this.loadContent("pengumuman");
         });
     }
-    openFormFasilitas() {
+    async openFormFasilitas() {
         if (!this.user) return this.navigateTo("auth");
         if (!this.userIsPengurus()) return alert("Hanya pengurus yang dapat menambahkan fasilitas.");
         this._showModal(Renderer.modalFasilitas());
-        document.getElementById("formFasilitasModal")?.addEventListener("submit", (e) => {
+        document.getElementById("formFasilitasModal")?.addEventListener("submit", async (e) => {
             e.preventDefault();
-            const nama = document.querySelector("#formFasilitasModal input[type='text']")?.value.trim();
-            const ikon = document.querySelector("#formFasilitasModal input[type='text'] + input[type='text']")?.value.trim();
-            const kondisi = document.querySelector("#formFasilitasModal input[type='text'] + input[type='text'] + input[type='text']")?.value.trim();
-            const kapasitas = document.querySelector("#formFasilitasModal input[type='number']")?.value;
-            alert(`Fasilitas tersimpan:\nNama: ${nama}\nIcon: ${ikon}\nKondisi: ${kondisi}\nKapasitas: ${kapasitas}`);
+            const form = e.target;
+            const nama = form.querySelector("input[placeholder='Nama Fasilitas']")?.value.trim();
+            const icon = form.querySelector("input[placeholder='Icon Font Awesome (contoh: fas fa-mosque)']")?.value.trim();
+            const kondisi = form.querySelector("input[placeholder='Kondisi']")?.value.trim();
+            const kapasitas = parseInt(form.querySelector("input[type='number']")?.value, 10) || 0;
+            if (!nama || !icon || !kondisi || kapasitas <= 0) return alert("Lengkapi semua field fasilitas.");
+            const payload = { nama, kondisi, kapasitas, icon, lokasi: '', deskripsi: '', biaya_pemeliharaan: 0, tanggal_dibangun: null, status: 'aktif' };
+            const created = await this.postApi('add_fasilitas', payload);
+            if (created && created.id) {
+                AppData.fasilitas.push(created);
+            } else {
+                AppData.fasilitas.push({ id: Date.now(), ...payload });
+                alert("Server tidak dapat diakses. Fasilitas disimpan secara lokal.");
+            }
             this._closeModal();
+            if (this.currentNav === "fasilitas") await this.loadContent("fasilitas");
         });
     }
-    openFormUmkm() {
+    async openFormUmkm() {
         if (!this.user) return this.navigateTo("auth");
         this._showModal(Renderer.modalUmkm());
-        document.getElementById("formUmkmModal")?.addEventListener("submit", (e) => {
+        document.getElementById("formUmkmModal")?.addEventListener("submit", async (e) => {
             e.preventDefault();
-            const nama = document.querySelector("#formUmkmModal input[type='text']")?.value.trim();
-            const produk = document.querySelector("#formUmkmModal input[type='text'] + input[type='text']")?.value.trim();
-            alert(`UMKM tersimpan:\nNama: ${nama}\nProduk: ${produk}`);
+            const form = e.target;
+            const nama_usaha = form.querySelector("input[placeholder='Nama UMKM']")?.value.trim();
+            const produk = form.querySelector("input[placeholder='Produk Utama']")?.value.trim();
+            if (!nama_usaha || !produk) return alert("Lengkapi semua field UMKM.");
+            const payload = { warga_id: null, nama_usaha, produk, kategori: 'Umum', deskripsi: '', nomor_hp: '', alamat: '', jam_operasional: '', foto_produk: '', status: 'aktif' };
+            const created = await this.postApi('add_umkm', payload);
+            if (created && created.id) {
+                AppData.umkm.push(created);
+            } else {
+                AppData.umkm.push({ id: Date.now(), ...payload });
+                alert("Server tidak dapat diakses. UMKM disimpan secara lokal.");
+            }
             this._closeModal();
+            if (this.currentNav === "umkm") await this.loadContent("umkm");
         });
     }
-    openFormIuran() {
+    async openFormIuran() {
         if (!this.user) return this.navigateTo("auth");
         this._showModal(Renderer.modalIuran());
-        document.getElementById("formIuranModal")?.addEventListener("submit", (e) => {
+        document.getElementById("formIuranModal")?.addEventListener("submit", async (e) => {
             e.preventDefault();
-            const nama = document.getElementById("iuranNamaWarga").value;
-            const bulan = document.getElementById("iuranBulan").value;
-            const tahun = document.getElementById("iuranTahun").value;
-            const nominal = document.getElementById("iuranNominal").value;
-            const metode = document.querySelector("input[name='iuranMetode']:checked").value;
-            alert(`Pembayaran Iuran:\nWarga: ${nama}\nBulan/Tahun: ${bulan}/${tahun}\nNominal: Rp ${parseInt(nominal).toLocaleString()}\nMetode: ${metode}\n\nData berhasil disimpan (simulasi)`);
+            const form = e.target;
+            const namaWarga = document.getElementById('iuranNamaWarga')?.value;
+            const bulan = document.getElementById('iuranBulan')?.value;
+            const tahun = document.getElementById('iuranTahun')?.value;
+            const nominal = parseFloat(document.getElementById('iuranNominal')?.value) || 0;
+            const metode = form.querySelector("input[name='iuranMetode']:checked")?.value || 'Tunai';
+            if (!namaWarga || !bulan || !tahun || nominal <= 0) return alert('Lengkapi semua field pembayaran iuran.');
+
+            // Try to find warga id from AppData
+            const warga = AppData.warga.find(w => w.nama === namaWarga) || null;
+            const warga_id = warga ? warga.id : null;
+
+            // Try to find matching iuran (bulan+tahun) in AppData
+            let iuranEntry = AppData.iuran.find(i => i.bulan === bulan && String(i.tahun) === String(tahun));
+            if (!iuranEntry) {
+                // create iuran on server
+                const createdIuran = await this.postApi('add_iuran', { bulan, tahun: parseInt(tahun,10), totalTarget: 0, deskripsi: '', status: 'buka' });
+                if (createdIuran && createdIuran.id) {
+                    iuranEntry = { id: createdIuran.id, bulan, tahun: parseInt(tahun,10), totalTarget: 0, terkumpul: 0, persen: 0, status: 'buka' };
+                    AppData.iuran.push(iuranEntry);
+                } else {
+                    // fallback local
+                    iuranEntry = { id: Date.now(), bulan, tahun: parseInt(tahun,10), totalTarget: 0, terkumpul: 0, persen: 0, status: 'buka' };
+                    AppData.iuran.push(iuranEntry);
+                }
+            }
+
+            const payload = { iuran_id: iuranEntry.id, warga_id, jumlah: nominal, tanggal_bayar: new Date().toISOString().slice(0,10), bukti_bayar: null, metode_bayar: metode, status: 'lunas', catatan: '' };
+            const created = await this.postApi('add_pembayaran', payload);
+            if (created && created.id) {
+                AppData.pembayaran_iuran = AppData.pembayaran_iuran || [];
+                AppData.pembayaran_iuran.push(created);
+                alert('Pembayaran iuran berhasil disimpan ke server.');
+            } else {
+                AppData.pembayaran_iuran = AppData.pembayaran_iuran || [];
+                AppData.pembayaran_iuran.push({ id: Date.now(), ...payload });
+                alert('Server tidak dapat diakses. Pembayaran disimpan secara lokal.');
+            }
             this._closeModal();
+            if (this.currentNav === 'iuran') await this.loadContent('iuran');
         });
     }
-    buatPengaduan() {
-        if (!this.user) return this.navigateTo("auth");
-        this._showModal(Renderer.modalPengaduan());
-        document.getElementById("formPengaduanModal")?.addEventListener("submit", (e) => {
-            e.preventDefault();
-            const judul = document.querySelector("#formPengaduanModal input[type='text']")?.value.trim();
-            const isi = document.querySelector("#formPengaduanModal textarea")?.value.trim();
-            const pelapor = document.querySelector("#formPengaduanModal input[type='text'] + input[type='text']")?.value.trim();
-            alert(`Pengaduan terkirim:\nJudul: ${judul}\nDeskripsi: ${isi}\nPelapor: ${pelapor || 'Anonim'}`);
-            this._closeModal();
-        });
-    }
-    openFormBukuTamu() {
+    async openFormBukuTamu() {
         if (!this.user) return this.navigateTo("auth");
         this._showModal(Renderer.modalBukuTamu());
-        document.getElementById("formBukuTamuModal")?.addEventListener("submit", (e) => {
+        document.getElementById("formBukuTamuModal")?.addEventListener("submit", async (e) => {
             e.preventDefault();
-            const nama = document.querySelector("#formBukuTamuModal input[type='text']")?.value.trim();
-            const tanggal = document.querySelector("#formBukuTamuModal input[type='date']")?.value;
-            const keperluan = document.querySelector("#formBukuTamuModal textarea")?.value.trim();
-            alert(`Data buku tamu tersimpan:\nNama: ${nama}\nTanggal: ${tanggal}\nKeperluan: ${keperluan}`);
+            const form = e.target;
+            const nama = form.querySelector("input[placeholder='Nama Tamu']")?.value.trim();
+            const tanggal = form.querySelector("input[type='date']")?.value;
+            const keperluan = form.querySelector("textarea[placeholder='Keperluan']")?.value.trim();
+            if (!nama || !tanggal || !keperluan) return alert("Lengkapi semua field buku tamu.");
+            const payload = { nama, alamat_asal: '', nomor_hp: '', tanggal, jam_datang: null, keperluan, tujuan: '', keterangan: '', status: 'diterima' };
+            const created = await this.postApi('add_bukutamu', payload);
+            if (created && created.id) {
+                AppData.bukutamu.push(created);
+            } else {
+                AppData.bukutamu.push({ id: Date.now(), ...payload });
+                alert("Server tidak dapat diakses. Data buku tamu disimpan secara lokal.");
+            }
             this._closeModal();
+            if (this.currentNav === "bukutamu") await this.loadContent("bukutamu");
         });
     }
-    openFormYatim() {
+    async openFormYatim() {
         if (!this.user) return this.navigateTo("auth");
         this._showModal(Renderer.modalYatim());
-        document.getElementById("formYatimModal")?.addEventListener("submit", (e) => {
+        document.getElementById("formYatimModal")?.addEventListener("submit", async (e) => {
             e.preventDefault();
-            const nama = document.querySelector("#formYatimModal input[type='text']")?.value.trim();
-            const umur = document.querySelector("#formYatimModal input[type='number']")?.value;
-            const bantuan = document.querySelector("#formYatimModal input[type='text'] + input[type='number']")?.value.trim();
-            alert(`Data yatim tersimpan:\nNama: ${nama}\nUmur: ${umur}\nBantuan: ${bantuan}`);
+            const form = e.target;
+            const nama = form.querySelector("input[placeholder='Nama Anak Yatim']")?.value.trim();
+            const umur = parseInt(form.querySelector("input[type='number']")?.value, 10) || 0;
+            const bantuan = form.querySelector("input[placeholder='Bantuan yang Diberikan']")?.value.trim();
+            if (!nama || umur <= 0 || !bantuan) return alert("Lengkapi semua field data yatim.");
+            const payload = { nama, umur, jenis_kelamin: null, nik: null, alamat: '', nomor_hp: '', bantuan, jumlah_bantuan: 0, frekuensi: 'Bulanan', status: 'aktif', keterangan: '' };
+            const created = await this.postApi('add_yatim', payload);
+            if (created && created.id) {
+                AppData.yatim.push(created);
+            } else {
+                AppData.yatim.push({ id: Date.now(), ...payload });
+                alert("Server tidak dapat diakses. Data yatim disimpan secara lokal.");
+            }
             this._closeModal();
+            if (this.currentNav === "yatim") await this.loadContent("yatim");
         });
     }
-    openFormKontrakan() {
+    async openFormKontrakan() {
         if (!this.user) return this.navigateTo("auth");
         this._showModal(Renderer.modalKontrakan());
-        document.getElementById("formKontrakanModal")?.addEventListener("submit", (e) => {
+        document.getElementById("formKontrakanModal")?.addEventListener("submit", async (e) => {
             e.preventDefault();
-            const alamat = document.querySelector("#formKontrakanModal input[type='text']")?.value.trim();
-            const pemilik = document.querySelector("#formKontrakanModal input[type='text'] + input[type='text']")?.value.trim();
-            const harga = document.querySelector("#formKontrakanModal input[type='text'] + input[type='text'] + input[type='text']")?.value.trim();
-            alert(`Data kontrakan tersimpan:\nAlamat: ${alamat}\nPemilik: ${pemilik}\nHarga: ${harga}`);
+            const form = e.target;
+            const alamat = form.querySelector("input[placeholder='Alamat Kontrakan']")?.value.trim();
+            const pemilik = form.querySelector("input[placeholder='Nama Pemilik']")?.value.trim();
+            const harga = form.querySelector("input[placeholder='Harga Sewa']")?.value.trim();
+            if (!alamat || !pemilik || !harga) return alert("Lengkapi semua field kontrakan.");
+            const payload = { alamat, pemilik, nomor_hp_pemilik: '', harga, status_hunian: 'terisi', penyewa: '', durasi_kontrak: 0, tanggal_mulai: null, tanggal_berakhir: null, deskripsi: '', foto_rumah: '' };
+            const created = await this.postApi('add_kontrakan', payload);
+            if (created && created.id) {
+                AppData.kontrakan.push(created);
+            } else {
+                AppData.kontrakan.push({ id: Date.now(), ...payload });
+                alert("Server tidak dapat diakses. Data kontrakan disimpan secara lokal.");
+            }
             this._closeModal();
+            if (this.currentNav === "kontrakan") await this.loadContent("kontrakan");
         });
     }
-    hapusWarga(id) {
+    async openCreateIuran(prefill = {}) {
         if (!this.user) return this.navigateTo("auth");
-        if (!this.isPengurus()) return alert("Hanya pengurus yang dapat menghapus data warga.");
-        if (confirm("Hapus warga ini?")) alert(`Warga ID ${id} dihapus (simulasi)`);
+        if (!this.userIsPengurus()) return alert("Hanya pengurus yang dapat menambahkan iuran.");
+        this._showModal(Renderer.modalBuatIuran(prefill));
+        const form = document.getElementById('formBuatIuran');
+        if (!form) return;
+        // remove previous handler if any
+        try { if (form._handler) form.removeEventListener('submit', form._handler); } catch (e) {}
+        const handler = async (e) => {
+            e.preventDefault();
+            const bulan = document.getElementById('buatIuranBulan')?.value;
+            const tahun = parseInt(document.getElementById('buatIuranTahun')?.value,10) || 0;
+            const totalTarget = parseFloat(document.getElementById('buatIuranTotal')?.value) || 0;
+            const deskripsi = document.getElementById('buatIuranDeskripsi')?.value.trim() || '';
+            if (!bulan || tahun <= 0) return alert('Pilih bulan dan tahun yang valid.');
+            const payload = { bulan, tahun, totalTarget, deskripsi, status: 'buka' };
+            const created = await this.postApi('add_iuran', payload);
+            if (created && created.id) {
+                AppData.iuran.push({ id: created.id, bulan, tahun, totalTarget, terkumpul: 0, persen: 0, status: created.status || 'buka', deskripsi });
+                alert('Iuran berhasil ditambahkan ke server.');
+            } else {
+                AppData.iuran.push({ id: Date.now(), bulan, tahun, totalTarget, terkumpul: 0, persen: 0, status: 'buka', deskripsi });
+                alert('Server tidak dapat diakses. Iuran disimpan secara lokal.');
+            }
+            this._closeModal();
+            if (this.currentNav === 'iuran') await this.loadContent('iuran');
+        };
+        form._handler = handler;
+        form.addEventListener('submit', handler);
+    }
+
+    async editIuran(id) {
+        if (!this.user) return this.navigateTo('auth');
+        if (!this.userIsPengurus()) return alert('Hanya pengurus yang dapat mengubah iuran.');
+        const i = AppData.iuran.find(x => x.id === id);
+        if (!i) return alert('Iuran tidak ditemukan');
+        this.openCreateIuran({ bulan: i.bulan, tahun: i.tahun, totalTarget: i.totalTarget, deskripsi: i.deskripsi, id: i.id });
+        // On submit, the modal uses add_iuran; for edit we override submit handler to call update
+        const form = document.getElementById('formBuatIuran');
+        if (!form) return;
+        form.removeEventListener('submit', form._handler);
+        const handler = async (e) => {
+            e.preventDefault();
+            const bulan = document.getElementById('buatIuranBulan')?.value;
+            const tahun = parseInt(document.getElementById('buatIuranTahun')?.value,10) || 0;
+            const totalTarget = parseFloat(document.getElementById('buatIuranTotal')?.value) || 0;
+            const deskripsi = document.getElementById('buatIuranDeskripsi')?.value.trim() || '';
+            const payload = { table: 'iuran', id: id, data: { bulan, tahun, totalTarget, deskripsi } };
+            const res = await this.postApi('update', payload);
+            if (res && res.success) {
+                const idx = AppData.iuran.findIndex(x => x.id === id);
+                if (idx !== -1) {
+                    AppData.iuran[idx] = Object.assign({}, AppData.iuran[idx], { bulan, tahun, totalTarget, deskripsi });
+                }
+                alert('Iuran berhasil diupdate.');
+            } else {
+                alert('Update gagal. Cek koneksi/server.');
+            }
+            this._closeModal();
+            if (this.currentNav === 'iuran') await this.loadContent('iuran');
+        };
+        form._handler = handler;
+        form.addEventListener('submit', handler);
+    }
+
+    async hapusIuran(id) {
+        if (!this.user) return this.navigateTo('auth');
+        if (!this.userIsPengurus()) return alert('Hanya pengurus yang dapat menghapus iuran.');
+        if (!confirm('Hapus data iuran ini?')) return;
+        const res = await this.postApi('delete', { table: 'iuran', id });
+        if (res && res.success) {
+            const idx = AppData.iuran.findIndex(x => x.id === id);
+            if (idx !== -1) AppData.iuran.splice(idx,1);
+            alert('Iuran dihapus.');
+        } else {
+            // fallback local delete
+            const idx = AppData.iuran.findIndex(x => x.id === id);
+            if (idx !== -1) AppData.iuran.splice(idx,1);
+            alert('Server tidak dapat diakses. Iuran dihapus secara lokal.');
+        }
+        if (this.currentNav === 'iuran') await this.loadContent('iuran');
+    }
+    async hapusWarga(id) {
+        if (!this.user) return this.navigateTo("auth");
+        if (!this.userIsPengurus()) return alert("Hanya pengurus yang dapat menghapus data warga.");
+        if (!confirm("Hapus warga ini?")) return;
+        const index = AppData.warga.findIndex(w => w.id === id);
+        if (index !== -1) {
+            AppData.warga.splice(index, 1);
+            alert("Data warga dihapus.");
+            if (this.currentNav === "warga") await this.loadContent("warga");
+        }
     }
 
     _showModal(htmlContent) {
@@ -852,30 +1232,42 @@ class AppController {
             return;
         }
 
-        const newEvent = {
-            id: AppData.events.length + 1,
-            judul,
-            tanggal,
-            deskripsi,
-            gambar: null
+        const sendEvent = (fotoBase64) => {
+            const payload = { judul, deskripsi, tanggal, jam_mulai: null, jam_selesai: null, lokasi: '', kategori: '', pembuat_id: this.user?.id ?? null, status: 'direncanakan' };
+            if (fotoBase64) payload.foto_cover = fotoBase64;
+            return this.postApi('add_event', payload);
         };
 
-        if (gambarInput.files && gambarInput.files[0]) {
+        if (gambarInput && gambarInput.files && gambarInput.files[0]) {
             const file = gambarInput.files[0];
             const reader = new FileReader();
-            reader.onload = (e) => {
-                newEvent.gambar = e.target.result;
-                AppData.events.push(newEvent);
-                alert("Event berhasil ditambahkan!");
+            reader.onload = async (e) => {
+                const base64 = e.target.result;
+                const created = await sendEvent(base64);
+                if (created && created.id) {
+                    AppData.events.push(created);
+                    alert('Event berhasil ditambahkan ke server.');
+                } else {
+                    AppData.events.push({ id: Date.now(), judul, tanggal, deskripsi, gambar: base64 });
+                    alert('Server tidak dapat diakses. Event disimpan secara lokal.');
+                }
                 document.getElementById("eventForm").reset();
                 this.loadEventList();
             };
             reader.readAsDataURL(file);
         } else {
-            AppData.events.push(newEvent);
-            alert("Event berhasil ditambahkan!");
-            document.getElementById("eventForm").reset();
-            this.loadEventList();
+            (async () => {
+                const created = await sendEvent(null);
+                if (created && created.id) {
+                    AppData.events.push(created);
+                    alert('Event berhasil ditambahkan ke server.');
+                } else {
+                    AppData.events.push({ id: Date.now(), judul, tanggal, deskripsi, gambar: null });
+                    alert('Server tidak dapat diakses. Event disimpan secara lokal.');
+                }
+                document.getElementById("eventForm").reset();
+                this.loadEventList();
+            })();
         }
     }
 }
